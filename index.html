@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI貼圖魔法師</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            background-color: #000000;
+            font-family: 'Noto Sans TC', 'Roboto', sans-serif;
+            color: #d1d5db;
+            padding: 10px;
+        }
+        .control-panel, .results-container {
+            background-color: #1f2937;
+            padding: 1.5rem;
+            border-radius: 16px;
+            border: 1px solid #4b5563;
+            height: fit-content;
+        }
+        .btn {
+            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+            border-radius: 10px;
+        }
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.15);
+        }
+        .selectable-label {
+            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+            cursor: pointer;
+            background-color: #374151;
+            border: 2px solid #4b5563;
+            color: #d1d5db;
+            border-radius: 10px;
+            padding: 1rem;
+            font-size: 1.05rem;
+            font-weight: 500;
+            display: block;
+            text-align: center;
+        }
+        input:checked + .selectable-label {
+            transform: scale(1.02);
+            font-weight: 700;
+            box-shadow: 0 4px 14px -2px rgba(0, 0, 0, 0.3);
+        }
+        .google-blue:checked + .selectable-label { background-color: rgba(96, 165, 250, 0.1); border-color: #60a5fa; color: #93c5fd; }
+        .google-red:checked + .selectable-label { background-color: rgba(248, 113, 113, 0.1); border-color: #f87171; color: #fca5a5; }
+        .google-yellow:checked + .selectable-label { background-color: rgba(251, 191, 36, 0.1); border-color: #facc15; color: #fde047; }
+        .google-green:checked + .selectable-label { background-color: rgba(74, 222, 128, 0.1); border-color: #4ade80; color: #86efac; }
+        
+        .result-item {
+            position: relative;
+            overflow: hidden;
+            border-radius: 12px;
+            background-color: #374151;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            aspect-ratio: var(--aspect-ratio, 1 / 1);
+            background-image:
+                linear-gradient(45deg, #4b5563 25%, transparent 25%),
+                linear-gradient(-45deg, #4b5563 25%, transparent 25%),
+                linear-gradient(45deg, transparent 75%, #4b5563 75%),
+                linear-gradient(-45deg, transparent 75%, #4b5563 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+        .result-item img { max-width: 100%; max-height: 100%; object-fit: contain; }
+        .result-item .download-btn {
+            position: absolute; bottom: -50px; left: 0; right: 0;
+            transition: bottom 0.3s ease-in-out; border-radius: 0 0 10px 10px;
+        }
+        .result-item:hover .download-btn { bottom: 0; }
+        .preview-image-container { position: relative; }
+        .remove-btn {
+            position: absolute; top: 0; right: 0; transform: translate(50%, -50%);
+            background-color: #ef4444; color: white; border-radius: 9999px;
+            width: 1.75rem; height: 1.75rem; display: flex; align-items: center;
+            justify-content: center; font-size: 1.25rem; font-weight: bold;
+            line-height: 1; cursor: pointer; border: 2px solid #1f2937;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        }
+        .temp-emotion-input {
+            width: 100%; text-align: center; background-color: #1f2937;
+            border: 2px solid #60a5fa; color: #e5e7eb; outline: none;
+            box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.2);
+        }
+        /* Titles are now handled by Tailwind classes */
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4 sm:p-6 bg-black">
+    
+    <!-- Google Color Border -->
+    <div class="fixed top-0 left-0 right-0 h-2.5 bg-[#4285F4] z-50"></div> <!-- Blue -->
+    <div class="fixed top-0 right-0 bottom-0 w-2.5 bg-[#EA4335] z-50"></div> <!-- Red -->
+    <div class="fixed bottom-0 left-0 right-0 h-2.5 bg-[#34A853] z-50"></div> <!-- Green -->
+    <div class="fixed top-0 left-0 bottom-0 w-2.5 bg-[#FBBC05] z-50"></div> <!-- Yellow -->
+
+    <div class="container mx-auto max-w-screen-2xl">
+        <header class="text-center my-12">
+            <h1 class="text-5xl md:text-6xl font-black text-white tracking-tight leading-tight">
+                TONY STUDIO<br />
+                <span class="text-transparent bg-clip-text bg-gradient-to-r from-blue-500 via-red-500 to-yellow-500">AI貼圖魔法師</span>
+            </h1>
+            <p class="mt-4 text-lg text-gray-400">飛速產生創意貼圖系列，立刻可以跟好友分享。</p>
+        </header>
+
+        <main class="grid lg:grid-cols-5 gap-8">
+            <!-- Col 1 -->
+            <div class="lg:col-span-1 space-y-6">
+                <div class="control-panel">
+                    <h2 class="mb-4 border-b border-gray-700 pb-3 text-gray-100 flex items-center text-2xl font-extrabold">
+                        <svg class="w-7 h-7 mr-2 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                        1. 新增照片
+                    </h2>
+                    <div class="space-y-3">
+                        <label for="imageLoader" class="w-full text-center py-3 px-5 rounded-lg border-0 text-sm font-semibold bg-gray-700 text-blue-300 hover:bg-gray-600 cursor-pointer block">
+                            從檔案選擇
+                        </label>
+                        <input type="file" id="imageLoader" accept="image/*" multiple class="hidden"/>
+                         <button id="openCameraBtn" class="w-full text-center py-3 px-5 rounded-lg border-0 text-sm font-semibold bg-gray-700 text-green-300 hover:bg-gray-600 cursor-pointer block">
+                            開啟相機
+                        </button>
+                    </div>
+                    <div id="uploadPreviewContainer" class="mt-4 p-2 bg-gray-900 rounded-lg hidden">
+                        <div id="uploadPreview" class="grid grid-cols-3 gap-3 text-center"></div>
+                    </div>
+                </div>
+
+                <div class="control-panel">
+                    <h2 class="mb-4 border-b border-gray-700 pb-3 text-gray-100 flex items-center text-2xl font-extrabold">
+                        <svg class="w-7 h-7 mr-2 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.36l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"></path></svg>
+                        2. AI 魔法設定
+                    </h2>
+                    <div class="space-y-6">
+                        <div>
+                            <label class="block text-lg font-bold text-gray-200 mb-2">選擇風格 (單選)</label>
+                            <div id="styleSelector" class="grid grid-cols-2 gap-3">
+                                <div><input type="radio" name="style" id="style_chibi" value="chibi_style" class="hidden"><label for="style_chibi" class="selectable-label">Q版卡通</label></div>
+                                <div><input type="radio" name="style" id="style_sketch" value="sketch_doodle" class="hidden"><label for="style_sketch" class="selectable-label">手繪插畫</label></div>
+                                <div><input type="radio" name="style" id="style_manga" value="comic_manga" class="hidden"><label for="style_manga" class="selectable-label">漫畫風</label></div>
+                                <div><input type="radio" name="style" id="style_watercolor" value="watercolor_style" class="hidden"><label for="style_watercolor" class="selectable-label">水彩風</label></div>
+                                <div><input type="radio" name="style" id="style_oil" value="oil_painting" class="hidden"><label for="style_oil" class="selectable-label">油畫風</label></div>
+                                <div><input type="radio" name="style" id="style_pixel" value="pixel_art" class="hidden"><label for="style_pixel" class="selectable-label">像素風</label></div>
+                                <div><input type="radio" name="style" id="style_pixar" value="pixar_3d" class="hidden"><label for="style_pixar" class="selectable-label">3D皮克斯</label></div>
+                                <div><input type="radio" name="style" id="style_flat" value="flat_design" class="hidden"><label for="style_flat" class="selectable-label">極簡扁平</label></div>
+                                <div><input type="radio" name="style" id="style_emoji" value="emoji_icon" class="hidden"><label for="style_emoji" class="selectable-label">Emoji風</label></div>
+                                <div><input type="radio" name="style" id="style_kawaii" value="kawaii_healing" class="hidden"><label for="style_kawaii" class="selectable-label">日系療癒</label></div>
+                                <div><input type="radio" name="style" id="style_western_comic" value="western_comic" class="hidden"><label for="style_western_comic" class="selectable-label">美式漫畫</label></div>
+                                <div><input type="radio" name="style" id="style_plushie" value="knitted_plushie" class="hidden"><label for="style_plushie" class="selectable-label">毛線玩偶</label></div>
+                                <div><input type="radio" name="style" id="style_realistic" value="realistic_photorealistic" class="hidden"><label for="style_realistic" class="selectable-label">真實寫實</label></div>
+                                <div><input type="radio" name="style" id="style_graffiti" value="graffiti_street_art" class="hidden"><label for="style_graffiti" class="selectable-label">塗鴉潮流</label></div>
+                                <div><input type="radio" name="style" id="style_van_gogh" value="van_gogh_style" class="hidden"><label for="style_van_gogh" class="selectable-label">梵谷風格</label></div>
+                                <div><input type="radio" name="style" id="style_ghibli" value="ghibli_style" class="hidden"><label for="style_ghibli" class="selectable-label">吉卜力風</label></div>
+                                <div><input type="radio" name="style" id="style_picasso" value="picasso_style" class="hidden"><label for="style_picasso" class="selectable-label">畢卡索風</label></div>
+                                <div><input type="radio" name="style" id="style_mucha" value="mucha_style" class="hidden"><label for="style_mucha" class="selectable-label">穆夏風格</label></div>
+                                <div><input type="radio" name="style" id="style_bubble_mart" value="3d_bubble_mart" class="hidden"><label for="style_bubble_mart" class="selectable-label">泡泡馬特</label></div>
+                                <div><input type="radio" name="style" id="style_jojo" value="jojo_style" class="hidden"><label for="style_jojo" class="selectable-label">JOJO風</label></div>
+                                <div><input type="radio" name="style" id="style_ink_wash" value="ink_wash_painting" class="hidden"><label for="style_ink_wash" class="selectable-label">水墨畫</label></div>
+                                <div><input type="radio" name="style" id="style_pencil_sketch" value="pencil_sketch" class="hidden"><label for="style_pencil_sketch" class="selectable-label">鉛筆素描</label></div>
+                                <div><input type="radio" name="style" id="style_clay_painting" value="clay_painting" class="hidden"><label for="style_clay_painting" class="selectable-label">黏土畫</label></div>
+                                <div><input type="radio" name="style" id="style_embroidery" value="embroidery_art" class="hidden" checked><label for="style_embroidery" class="selectable-label">刺繡畫</label></div>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-lg font-bold text-gray-200 mb-2 mt-4">人物呈現 (單選)</label>
+                            <div id="characterSelector" class="grid grid-cols-3 gap-3">
+                                <div><input type="radio" name="character" id="char_head" value="head" class="hidden"><label for="char_head" class="selectable-label">頭部</label></div>
+                                <div><input type="radio" name="character" id="char_upper_body" value="upper_body" class="hidden"><label for="char_upper_body" class="selectable-label">半身</label></div>
+                                <div><input type="radio" name="character" id="char_full_body" value="full_body" class="hidden" checked><label for="char_full_body" class="selectable-label">全身</label></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- Col 2 -->
+            <div class="lg:col-span-1 space-y-6">
+                <div class="control-panel">
+                    <div class="space-y-6">
+                        <div>
+                            <label class="block text-lg font-bold text-gray-200 mb-2">選擇情緒 (單選)</label>
+                            <div id="emotionSelector" class="grid grid-cols-2 gap-3">
+                                <div><input type="radio" name="emotion" value="emotion_happy" id="emotion_happy" class="hidden" checked><label for="emotion_happy" class="selectable-label">開心</label></div>
+                                <div><input type="radio" name="emotion" value="emotion_angry" id="emotion_angry" class="hidden"><label for="emotion_angry" class="selectable-label">生氣</label></div>
+                                <div><input type="radio" name="emotion" value="emotion_sad" id="emotion_sad" class="hidden"><label for="emotion_sad" class="selectable-label">難過</label></div>
+                                <div><input type="radio" name="emotion" value="emotion_surprised" id="emotion_surprised" class="hidden"><label for="emotion_surprised" class="selectable-label">驚訝</label></div>
+                                <div><input type="radio" name="emotion" value="emotion_shy" id="emotion_shy" class="hidden"><label for="emotion_shy" class="selectable-label">害羞</label></div>
+                                <div><input type="radio" name="emotion" value="emotion_helpless" id="emotion_helpless" class="hidden"><label for="emotion_helpless" class="selectable-label">無奈</label></div>
+                                <div><input type="radio" name="emotion" value="emotion_proud" id="emotion_proud" class="hidden"><label for="emotion_proud" class="selectable-label">自豪</label></div>
+                                <div><input type="radio" name="emotion" value="emotion_nervous" id="emotion_nervous" class="hidden"><label for="emotion_nervous" class="selectable-label">緊張</label></div>
+                                <div><input type="radio" name="emotion" value="emotion_indifferent" id="emotion_indifferent" class="hidden"><label for="emotion_indifferent" class="selectable-label">冷漠</label></div>
+                                <div><input type="radio" name="emotion" value="emotion_excited" id="emotion_excited" class="hidden"><label for="emotion_excited" class="selectable-label">興奮</label></div>
+                                <div><input type="radio" name="emotion" value="emotion_tired" id="emotion_tired" class="hidden"><label for="emotion_tired" class="selectable-label">疲倦</label></div>
+                                <div><input type="radio" name="emotion" value="emotion_embarrassed" id="emotion_embarrassed" class="hidden"><label for="emotion_embarrassed" class="selectable-label">尷尬</label></div>
+                                <div><input type="radio" name="emotion" value="emotion_touched" id="emotion_touched" class="hidden"><label for="emotion_touched" class="selectable-label">感動</label></div>
+                                <div><input type="radio" name="emotion" value="emotion_disappointed" id="emotion_disappointed" class="hidden"><label for="emotion_disappointed" class="selectable-label">失望</label></div>
+                                <div><input type="radio" name="emotion" value="emotion_playful" id="emotion_playful" class="hidden"><label for="emotion_playful" class="selectable-label">調皮</label></div>
+                                <div><input type="radio" name="emotion" value="emotion_frustrated" id="emotion_frustrated" class="hidden"><label for="emotion_frustrated" class="selectable-label">沮喪</label></div>
+                                <div><input type="radio" name="emotion" value="emotion_loving" id="emotion_loving" class="hidden"><label for="emotion_loving" class="selectable-label">愛心</label></div>
+                                <div><input type="radio" name="emotion" value="emotion_smug" id="emotion_smug" class="hidden"><label for="emotion_smug" class="selectable-label">得意</label></div>
+                                <div><input type="radio" name="emotion" value="emotion_scared" id="emotion_scared" class="hidden"><label for="emotion_scared" class="selectable-label">驚恐</label></div>
+                                <div><input type="radio" name="emotion" value="emotion_relaxed" id="emotion_relaxed" class="hidden"><label for="emotion_relaxed" class="selectable-label">放鬆</label></div>
+                                <div><div id="addCustomEmotionBtn" class="selectable-label add-custom-btn text-center border-dashed border-2 border-gray-600 text-gray-400 hover:border-blue-400 hover:text-blue-300 flex items-center justify-center cursor-pointer"><span>+ 自訂</span></div></div>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-lg font-bold text-gray-200 mb-2 mt-4">選擇動作 (最多9種)</label>
+                            <div id="actionSelector" class="grid grid-cols-2 gap-3">
+                                <div><input type="checkbox" name="action" value="action_waving" id="action_waving" class="hidden"><label for="action_waving" class="selectable-label">揮手</label></div>
+                                <div><input type="checkbox" name="action" value="action_dancing" id="action_dancing" class="hidden"><label for="action_dancing" class="selectable-label">跳舞</label></div>
+                                <div><input type="checkbox" name="action" value="action_thumbs_up" id="action_thumbs_up" class="hidden"><label for="action_thumbs_up" class="selectable-label">比讚</label></div>
+                                <div><input type="checkbox" name="action" value="action_clapping" id="action_clapping" class="hidden"><label for="action_clapping" class="selectable-label">鼓掌</label></div>
+                                <div><input type="checkbox" name="action" value="action_facepalm" id="action_facepalm" class="hidden"><label for="action_facepalm" class="selectable-label">捧臉</label></div>
+                                <div><input type="checkbox" name="action" value="action_laughing_out_loud" id="action_laughing_out_loud" class="hidden"><label for="action_laughing_out_loud" class="selectable-label">大笑</label></div>
+                                <div><input type="checkbox" name="action" value="action_crying" id="action_crying" class="hidden"><label for="action_crying" class="selectable-label">哭泣</label></div>
+                                <div><input type="checkbox" name="action" value="action_sleeping" id="action_sleeping" class="hidden"><label for="action_sleeping" class="selectable-label">睡覺</label></div>
+                                <div><input type="checkbox" name="action" value="action_running" id="action_running" class="hidden"><label for="action_running" class="selectable-label">奔跑</label></div>
+                                <div><input type="checkbox" name="action" value="action_kiss" id="action_kiss" class="hidden"><label for="action_kiss" class="selectable-label">飛吻</label></div>
+                                <div><input type="checkbox" name="action" value="action_greeting" id="action_greeting" class="hidden"><label for="action_greeting" class="selectable-label">打招呼</label></div>
+                                <div><input type="checkbox" name="action" value="action_pointing_forward" id="action_pointing_forward" class="hidden"><label for="action_pointing_forward" class="selectable-label">指向前方</label></div>
+                                <div><input type="checkbox" name="action" value="action_shaking_head" id="action_shaking_head" class="hidden"><label for="action_shaking_head" class="selectable-label">搖頭</label></div>
+                                <div><input type="checkbox" name="action" value="action_dozing_off" id="action_dozing_off" class="hidden"><label for="action_dozing_off" class="selectable-label">打瞌睡</label></div>
+                                <div><input type="checkbox" name="action" value="action_patting_shoulder" id="action_patting_shoulder" class="hidden"><label for="action_patting_shoulder" class="selectable-label">拍肩</label></div>
+                                <div><input type="checkbox" name="action" value="action_making_a_call" id="action_making_a_call" class="hidden"><label for="action_making_a_call" class="selectable-label">打電話</label></div>
+                                <div><input type="checkbox" name="action" value="action_drinking" id="action_drinking" class="hidden"><label for="action_drinking" class="selectable-label">喝東西</label></div>
+                                <div><input type="checkbox" name="action" value="action_winking" id="action_winking" class="hidden"><label for="action_winking" class="selectable-label">眨眼</label></div>
+                                <div><input type="checkbox" name="action" value="action_raising_hand" id="action_raising_hand" class="hidden"><label for="action_raising_hand" class="selectable-label">舉手</label></div>
+                                <div><input type="checkbox" name="action" value="action_kneeling" id="action_kneeling" class="hidden"><label for="action_kneeling" class="selectable-label">跪求</label></div>
+                                <div><div id="addCustomActionBtn" class="selectable-label add-custom-btn text-center border-dashed border-2 border-gray-600 text-gray-400 hover:border-blue-400 hover:text-blue-300 flex items-center justify-center cursor-pointer"><span>+ 自訂</span></div></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- Col 3 -->
+            <div class="lg:col-span-1 space-y-6">
+                <div class="control-panel">
+                    <div class="space-y-6">
+                        <div>
+                             <label class="block text-lg font-bold text-gray-200 mb-2">選擇比例</label>
+                             <div id="ratioSelector" class="grid grid-cols-2 gap-3">
+                                <div><input type="radio" name="ratio" id="ratio_16_9" value="16:9" class="hidden google-blue"><label for="ratio_16_9" class="selectable-label">16:9</label></div>
+                                <div><input type="radio" name="ratio" id="ratio_3_2" value="3:2" class="hidden google-blue"><label for="ratio_3_2" class="selectable-label">3:2</label></div>
+                                <div><input type="radio" name="ratio" id="ratio_4_3" value="4:3" class="hidden google-blue"><label for="ratio_4_3" class="selectable-label">4:3</label></div>
+                                <div><input type="radio" name="ratio" id="ratio_1_1" value="1:1" class="hidden google-blue" checked><label for="ratio_1_1" class="selectable-label">1:1</label></div>
+                                <div><input type="radio" name="ratio" id="ratio_9_16" value="9:16" class="hidden google-blue"><label for="ratio_9_16" class="selectable-label">9:16</label></div>
+                                <div><input type="radio" name="ratio" id="ratio_2_3" value="2:3" class="hidden google-blue"><label for="ratio_2_3" class="selectable-label">2:3</label></div>
+                                <div><input type="radio" name="ratio" id="ratio_3_4" value="3:4" class="hidden google-blue"><label for="ratio_3_4" class="selectable-label">3:4</label></div>
+                                <div><input type="radio" name="ratio" id="ratio_1_16_1" value="1.16:1" class="hidden google-blue"><label for="ratio_1_16_1" class="selectable-label">1.16:1</label></div>
+                             </div>
+                        </div>
+
+                        <div class="space-y-3 pt-4">
+                            <label class="block text-lg font-bold text-gray-200 mb-2">加上文字</label>
+                            <div class="flex flex-col space-y-2">
+                                <div class="relative flex items-center">
+                                    <input type="radio" name="text-mode" id="text_mode_ai" value="ai" class="h-5 w-5 rounded border-gray-600 bg-gray-700 text-blue-500 focus:ring-blue-600" checked>
+                                    <label for="text_mode_ai" class="ml-3 text-base leading-6 font-medium text-gray-300">AI 隨機生成</label>
+                                </div>
+                                <div class="relative flex items-center">
+                                    <input type="radio" name="text-mode" id="text_mode_manual" value="manual" class="h-5 w-5 rounded border-gray-600 bg-gray-700 text-blue-500 focus:ring-blue-600">
+                                    <label for="text_mode_manual" class="ml-3 text-base leading-6 font-medium text-gray-300">自行輸入 (英文)</label>
+                                </div>
+                                <div class="relative flex items-center">
+                                    <input type="radio" name="text-mode" id="text_mode_none" value="none" class="h-5 w-5 rounded border-gray-600 bg-gray-700 text-blue-500 focus:ring-blue-600">
+                                    <label for="text_mode_none" class="ml-3 text-base leading-6 font-medium text-gray-300">不加文字</label>
+                                </div>
+                            </div>
+                            <div id="customTextContainer" class="mt-2 hidden">
+                                <input type="text" id="customTextInput" placeholder="請在此輸入文字 (使用英文)" class="w-full rounded-md bg-gray-800 border-gray-600 text-white placeholder-gray-500 shadow-sm focus:border-blue-400 focus:ring focus:ring-blue-400 focus:ring-opacity-50">
+                            </div>
+                        </div>
+                        <div class="space-y-3 pt-4">
+                             <div class="relative flex items-start">
+                                <div class="flex h-6 items-center"><input id="removeBgCheckbox" name="remove-bg" type="checkbox" class="h-5 w-5 rounded border-gray-600 bg-gray-700 text-blue-500 focus:ring-blue-600" checked></div>
+                                <div class="ml-3 text-base leading-6"><label for="removeBgCheckbox" class="font-medium text-gray-200">自動去背</label><p class="text-gray-400 text-sm">生成透明背景的貼圖 (PNG)</p></div>
+                            </div>
+                             <div class="relative flex items-start">
+                                <div class="flex h-6 items-center"><input id="addBorderCheckbox" name="add-border" type="checkbox" class="h-5 w-5 rounded border-gray-600 bg-gray-700 text-blue-500 focus:ring-blue-600" checked></div>
+                                <div class="ml-3 text-base leading-6"><label for="addBorderCheckbox" class="font-medium text-gray-200">加上白邊</label><p class="text-gray-400 text-sm">為貼圖加上經典的白色輪廓</p></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="control-panel">
+                    <h2 id="generateTitle" class="mb-4 border-b border-gray-700 pb-3 text-gray-100 flex items-center text-2xl font-extrabold">
+                        <svg class="w-7 h-7 mr-2 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path></svg>
+                        3. 開始生成 (最多9張)
+                    </h2>
+                     <button id="generateBtn" class="w-full btn bg-gradient-to-r from-blue-500 via-red-500 to-yellow-500 hover:from-blue-600 hover:via-red-600 hover:to-yellow-600 text-white font-extrabold py-3 px-4 text-xl flex items-center justify-center">
+                        <svg class="w-7 h-7 mr-2" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path d="M11.954 1.205a.75.75 0 01.525 1.326l-3.202 3.202a.75.75 0 01-1.06 0L4.99 2.53a.75.75 0 01.526-1.326H11.954zM6.99 5.252a.75.75 0 00-1.06 0L2.725 8.457a.75.75 0 00.526 1.326H6.99V5.252zM12.96 5.252a.75.75 0 011.06 0l3.205 3.205a.75.75 0 01-.526 1.326H12.96V5.252zM6.99 11.213a.75.75 0 00-1.06 0l-3.205 3.206a.75.75 0 00.526 1.326h6.438a.75.75 0 000-1.5H7.521l2.224-2.224a.75.75 0 00-1.06-1.06L6.99 11.213zM16.182 14.42a.75.75 0 011.06 1.06l-3.205 3.205a.75.75 0 01-1.06 0l-3.205-3.205a.75.75 0 111.06-1.06l2.675 2.675 2.675-2.675z"></path></svg>
+                        開始生成
+                    </button>
+                    <p id="aiErrorMsg" class="text-sm text-red-400 mt-2 h-5 text-center"></p>
+                </div>
+            </div>
+
+            <!-- Right Panel: Results -->
+            <div class="lg:col-span-2 results-container flex flex-col">
+                 <h2 class="mb-4 border-b border-gray-700 pb-3 text-gray-100 flex items-center text-2xl font-extrabold">
+                     <svg class="w-7 h-7 mr-2 text-yellow-400" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"></path></svg>
+                    生成結果
+                </h2>
+                 <div id="resultsGallery" class="flex-grow grid grid-cols-2 sm:grid-cols-3 gap-4">
+                    <div id="placeholder" class="col-span-full flex items-center justify-center text-gray-500 h-full">
+                        <p>完成設定後，點擊生成按鈕開始創作！</p>
+                    </div>
+                </div>
+                <!-- New Download All Button Container -->
+                <div id="downloadAllContainer" class="mt-6 text-center hidden">
+                    <button id="downloadAllBtn" class="w-full btn bg-gradient-to-r from-green-400 to-blue-500 hover:from-green-500 hover:to-blue-600 text-white font-extrabold py-3 px-4 text-xl flex items-center justify-center">
+                        <svg class="w-6 h-6 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12V8a2 2 0 00-2-2H6a2 2 0 00-2 2v4m16 0z"></path></svg>
+                        一鍵打包下載 (.zip)
+                    </button>
+                </div>
+            </div>
+        </main>
+
+        <footer class="text-center mt-8 pb-4">
+            <p class="text-sm text-gray-400">作者: TONY YANG 楊文澤 老師</p>
+            <p class="text-xs text-gray-500 mt-2">溫馨提醒：發揮您的創意，與AI一起創作屬於你自己的個性化貼圖。TONY老師的AI魔法世界!</p>
+        </footer>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div id="loadingOverlay" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center hidden">
+        <div class="text-center">
+            <svg class="animate-spin h-12 w-12 text-blue-400 mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <p id="loadingText" class="mt-4 text-lg font-semibold text-blue-200">AI 貼圖生成中...</p>
+            <p class="text-sm text-blue-300/70">請稍候，魔法正在發生！</p>
+        </div>
+    </div>
+    
+    <!-- Camera Modal -->
+    <div id="cameraModal" class="fixed inset-0 bg-black/80 z-50 flex items-center justify-center hidden">
+        <div class="bg-gray-800 p-4 rounded-lg shadow-xl relative w-full max-w-lg border border-gray-600">
+            <video id="cameraStream" class="w-full rounded" autoplay playsinline></video>
+            <canvas id="cameraCanvas" class="hidden"></canvas>
+            <div class="mt-4 flex justify-center space-x-4">
+                <button id="captureBtn" class="btn bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-6 text-base">拍照</button>
+                <button id="closeCameraBtn" class="btn bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-6 text-base">關閉</button>
+            </div>
+        </div>
+    </div>
+
+
+    <script>
+        const imageLoader = document.getElementById('imageLoader');
+        const openCameraBtn = document.getElementById('openCameraBtn');
+        const cameraModal = document.getElementById('cameraModal');
+        const cameraStream = document.getElementById('cameraStream');
+        const cameraCanvas = document.getElementById('cameraCanvas');
+        const captureBtn = document.getElementById('captureBtn');
+        const closeCameraBtn = document.getElementById('closeCameraBtn');
+        const uploadPreviewContainer = document.getElementById('uploadPreviewContainer');
+        const uploadPreview = document.getElementById('uploadPreview');
+        const generateBtn = document.getElementById('generateBtn');
+        const resultsGallery = document.getElementById('resultsGallery');
+        const placeholder = document.getElementById('placeholder');
+        const loadingOverlay = document.getElementById('loadingOverlay');
+        const loadingText = document.getElementById('loadingText');
+        const aiErrorMsg = document.getElementById('aiErrorMsg');
+        const textModeRadios = document.querySelectorAll('input[name="text-mode"]');
+        const customTextContainer = document.getElementById('customTextContainer');
+        const customTextInput = document.getElementById('customTextInput');
+        const downloadAllContainer = document.getElementById('downloadAllContainer');
+        const downloadAllBtn = document.getElementById('downloadAllBtn');
+
+        let uploadedImages = [];
+        let currentStream = null;
+        
+        const emotionData = {
+            emotion_happy: { label: '開心 / Happy', prompt: 'happy face, happy vibe', text: ['太讚了', '超開心', '嘻嘻', '爽啦', '笑哈哈', 'Yayy!'] },
+            emotion_angry: { label: '生氣 / Angry', prompt: 'angry face, angry emotion', text: ['可惡', '怒', '不爽', '吼唷', '氣死我了', '哼！'] },
+            emotion_sad: { label: '難過 / Sad', prompt: 'sad face, crying', text: ['好難過', '嗚嗚', 'T_T', '哭啊', '心碎', '不~~~'] },
+            emotion_surprised: { label: '驚訝 / Surprised', prompt: 'surprised face, amazed expression', text: ['天啊', 'OMG', '不會吧', '太扯了', '驚呆了', 'What?!'] },
+            emotion_shy: { label: '害羞 / Shy', prompt: 'shy face, blush', text: ['羞', '超害羞', '臉紅紅', '不好意思', '好靦腆', '別看我'] },
+            emotion_helpless: { label: '無奈 / Helpless', prompt: 'helpless, frustrated expression', text: ['唉', '我累了', '隨便啦', '真無奈', '就這樣吧', '無力...'] },
+            emotion_proud: { label: '自豪 / Proud', prompt: 'proud, confident smile', text: ['我很棒', '就是我', '驕傲', '看我的', '超神', '我最屌'] },
+            emotion_nervous: { label: '緊張 / Nervous', prompt: 'nervous, anxious expression', text: ['剉咧蛋', '好緊張', '抖抖抖', '心跳加速', '好抖', '超皮皮'] },
+            emotion_indifferent: { label: '冷漠 / Indifferent', prompt: 'indifferent, emotionless face', text: ['喔', '是喔', '...'] },
+            emotion_excited: { label: '興奮 / Excited', prompt: 'excited, cheering expression', text: ['太讚了', '超興奮', '動茲動', '嗨爆', '喔耶', '狂歡！'] },
+            emotion_tired: { label: '疲倦 / Tired', prompt: 'tired, sleepy face', text: ['好累', '想睡', '沒力了', 'Zzz'] },
+            emotion_embarrassed: { label: '尷尬 / Embarrassed', prompt: 'awkward, embarrassed expression', text: ['好尷尬', '囧', '好糗', '...'] },
+            emotion_touched: { label: '感動 / Touched', prompt: 'touched, heartfelt expression', text: ['感動', '暖心', '謝謝你', '哭了'] },
+            emotion_disappointed: { label: '失望 / Disappointed', prompt: 'disappointed, sad face', text: ['唉...', '失望', '難過', '無語'] },
+            emotion_playful: { label: '調皮 / Playful', prompt: 'playful, mischievous expression', text: ['嘿嘿', '壞壞', '來玩啊', '調皮'] },
+            emotion_frustrated: { label: '沮喪 / Frustrated', prompt: 'frustrated, dejected face', text: ['氣餒', '啊啊啊', '不行了', '崩潰'] },
+            emotion_loving: { label: '愛心滿滿 / Loving', prompt: 'full of love, heartwarming expression', text: ['愛你', '愛心', '滿滿的愛', 'LOVE'] },
+            emotion_smug: { label: '得意 / Smug', prompt: 'smug, proud smirk', text: ['厲害吧', '我最棒', '哼哼', '得意'] },
+            emotion_scared: { label: '驚恐 / Scared', prompt: 'scared, terrified expression', text: ['好可怕', '嚇死我了', '救命', '啊啊啊'] },
+            emotion_relaxed: { label: '放鬆 / Relaxed', prompt: 'relaxed, calm face', text: ['舒服', '放空', '好chill', '無事一身輕'] },
+        };
+        const actionData = {
+            action_waving: { label: '揮手 / Waving', prompt: 'waving hand' },
+            action_dancing: { label: '跳舞 / Dancing', prompt: 'dancing gracefully' },
+            action_thumbs_up: { label: '比讚 / Thumbs Up', prompt: 'giving a thumbs-up' },
+            action_clapping: { label: '鼓掌 / Clapping', prompt: 'clapping hands enthusiastically' },
+            action_facepalm: { label: '捧臉 / Facepalm', prompt: 'facepalming with a frustrated expression' },
+            action_laughing_out_loud: { label: '大笑 / Laughing Out Loud', prompt: 'laughing out loud with open mouth' },
+            action_crying: { label: '哭泣 / Crying', prompt: 'crying with tears' },
+            action_sleeping: { label: '睡覺 / Sleeping', prompt: 'sleeping with zzz' },
+            action_running: { label: '奔跑 / Running', prompt: 'running fast' },
+            action_kiss: { label: '飛吻 / Blowing a Kiss', prompt: 'blowing a kiss' },
+            action_greeting: { label: '打招呼 / Greeting', prompt: 'greeting, saying hi' },
+            action_pointing_forward: { label: '指向前方 / Pointing Forward', prompt: 'pointing forward' },
+            action_shaking_head: { label: '搖頭 / Shaking Head', prompt: 'shaking head no' },
+            action_dozing_off: { label: '打瞌睡 / Dozing Off', prompt: 'dozing off, falling asleep' },
+            action_patting_shoulder: { label: '拍肩 / Patting Shoulder', prompt: 'patting on the shoulder' },
+            action_making_a_call: { label: '打電話 / Making a Call', prompt: 'making a phone call' },
+            action_drinking: { label: '喝東西 / Drinking', prompt: 'drinking from a cup' },
+            action_winking: { label: '眨眼 / Winking', prompt: 'winking with one eye' },
+            action_raising_hand: { label: '舉手 / Raising Hand', prompt: 'raising a hand' },
+            action_kneeling: { label: '跪求 / Begging / Kneeling', prompt: 'begging, kneeling down' },
+        };
+        const characterData = {
+            head: { label: '頭部', prompt: 'headshot, close-up' },
+            upper_body: { label: '上半身', prompt: 'upper body shot' },
+            full_body: { label: '全身', prompt: 'full body shot' },
+        };
+        const styleData = {
+            chibi_style: { label: 'Q版卡通（Chibi Style）', prompt: "in a chibi style, with a big head and small body, exaggerated expressions, and a cute cartoon feel" }, 
+            sketch_doodle: { label: '手繪插畫風（Sketch / Doodle）', prompt: "in a hand-drawn illustration and sketch style, with casual and natural lines" },
+            comic_manga: { label: '漫畫風（Comic / Manga）', prompt: "in a comic book and manga style, with black and white or colored comic lines and a sense of motion" },
+            watercolor_style: { label: '水彩風（Watercolor Style）', prompt: "in a watercolor painting style, with soft color blocks and blurring, giving a warm and artistic feeling" },
+            oil_painting: { label: '油畫風（Oil Painting Style）', prompt: "in an oil painting style, with thick brushstrokes and saturated colors, creating a strong artistic feel" },
+            pixel_art: { label: '像素風（Pixel Art）', prompt: "in a pixel art style, with an 8-bit or 16-bit pixel feel and a retro video game atmosphere" },
+            pixar_3d: { label: '3D 皮克斯風（Pixar / Pixar-like 3D）', prompt: "in a Pixar-like 3D style, with a strong three-dimensional feel and fine skin and material textures" },
+            flat_design: { label: '極簡扁平風（Flat Design）', prompt: "in a minimalist flat design style, with clean lines, simple color blocks, and an emphasis on clear messaging" },
+            emoji_icon: { label: 'Emoji / Icon 風', prompt: "in an emoji and icon style, with highly simplified expression patterns similar to emoticons" },
+            kawaii_healing: { label: '日系療癒系（Kawaii / Healing）', prompt: "in a Japanese kawaii and healing style, with rounded shapes and an emphasis on cuteness and warmth" },
+            western_comic: { label: '美式漫畫風（Western Comic Style）', prompt: "in a Western comic book style, with bold lines, strong contrast, and exaggerated body movements" },
+            knitted_plushie: { label: '毛線玩偶風（Knitted / Plushie）', prompt: "in a knitted and plushie style, simulating the atmosphere of wool, puppets or wool, and with a soft three-dimensional feel" },
+            realistic_photorealistic: { label: '真實寫實風（Realistic / Photorealistic）', prompt: "in a realistic and photorealistic style, close to a photographic effect, often used for pets and human portraits" },
+            graffiti_street_art: { label: '塗鴉潮流風（Graffiti / Street Art）', prompt: "in a graffiti and street art style, with vibrant contrasting colors, a street art feel, and a trendy atmosphere" },
+            van_gogh_style: { label: '梵谷風格（Van Gogh Style）', prompt: "in the style of Van Gogh, with thick, impressionistic brushstrokes, vibrant colors, and swirling patterns" },
+            ghibli_style: { label: '吉卜力風格（Ghibli Style）', prompt: "in the style of Studio Ghibli, with a gentle, hand-drawn feel, soft colors, and a whimsical, fantasy atmosphere" },
+            picasso_style: { label: '畢卡索風格（Picasso Style）', prompt: "in a cubist art style with fragmented, geometric shapes and multiple perspectives" },
+            mucha_style: { label: '穆夏裝飾藝術風格（Mucha / Art Nouveau）', prompt: "in the style of Alphonse Mucha, with a decorative and elegant Art Nouveau feel, using flowing lines, natural forms, and soft colors" },
+            '3d_bubble_mart': { label: '3D泡泡馬特（3D Bubble Mart）', prompt: "in a cute, stylized, 3D Bubble Mart style, with rounded shapes and soft textures" },
+            jojo_style: { label: 'JOJO Style', prompt: "in the unique JOJO's Bizarre Adventure art style, with bold, sharp lines, dramatic posing, and vivid, saturated colors" },
+            ink_wash_painting: { label: '中國水墨畫風格', prompt: "in a Chinese ink wash painting style, with soft, flowing lines and traditional East Asian art aesthetics" },
+            pencil_sketch: { label: '鉛筆素描', prompt: "in a detailed and expressive pencil sketch style, with fine lines and shading" },
+            clay_painting: { label: '黏土畫', prompt: "in a clay painting style, with a three-dimensional, textured appearance and a soft, handmade feel" },
+            embroidery_art: { label: '刺繡畫', prompt: "in an embroidery art style, with threads and stitches creating a woven, tactile texture" }
+        };
+        const ratioMap = {
+            '16:9': { width: 1500, height: 844, ratio: '16/9' },
+            '3:2': { width: 1500, height: 1000, ratio: '3/2' },
+            '4:3': { width: 1500, height: 1125, ratio: '4/3' },
+            '1:1': { width: 1500, height: 1500, ratio: '1/1' },
+            '9:16': { width: 844, height: 1500, ratio: '9/16' },
+            '2:3': { width: 1000, height: 1500, ratio: '2/3' },
+            '3:4': { width: 1125, height: 1500, ratio: '3/4' },
+            '1.16:1': { width: 1500, height: 1293, ratio: '1.16/1' },
+        };
+        const allEmotionData = { ...emotionData };
+        const allActionData = { ...actionData };
+
+
+        function showLoader(text = 'AI 貼圖生成中...') {
+            loadingText.textContent = text;
+            loadingOverlay.classList.remove('hidden');
+        }
+        function hideLoader() {
+            loadingOverlay.classList.add('hidden');
+        }
+
+        function updateGenerateButtonText() {
+            const selectedEmotions = document.querySelectorAll('input[name="emotion"]:checked');
+            const selectedActions = document.querySelectorAll('input[name="action"]:checked');
+            const emotionCount = selectedEmotions.length;
+            const actionCount = selectedActions.length;
+
+            const generateBtn = document.getElementById('generateBtn');
+            const generateTitle = document.getElementById('generateTitle');
+            const iconSVG = generateTitle.querySelector('svg').outerHTML;
+            const svgIcon = generateBtn.querySelector('svg').outerHTML;
+
+            let totalCount = 0;
+            if (emotionCount > 0 && actionCount > 0) {
+                 totalCount = actionCount; // Since emotion is single select, count is based on actions
+            }
+
+            if (totalCount > 0) {
+                 generateBtn.innerHTML = `${svgIcon}開始生成 (${totalCount}張)`;
+                 generateTitle.innerHTML = `${iconSVG} 3. 開始生成 (${totalCount}張)`;
+            } else {
+                 generateBtn.innerHTML = `${svgIcon}開始生成`;
+                 generateTitle.innerHTML = `${iconSVG} 3. 開始生成 (最多9張)`;
+            }
+        }
+
+        document.querySelectorAll('.control-panel').forEach(panel => {
+            panel.addEventListener('change', updateGenerateButtonText);
+        });
+
+        function editCustom(radio, label) {
+            const originalText = label.textContent;
+            const tempInput = document.createElement('input');
+            tempInput.type = 'text';
+            tempInput.value = originalText;
+            tempInput.className = 'selectable-label temp-emotion-input';
+            
+            label.replaceWith(tempInput);
+            tempInput.focus();
+            tempInput.select();
+
+            const finalizeEdit = (restoreOriginal = false) => {
+                const newText = restoreOriginal ? originalText : tempInput.value.trim();
+                const parentDiv = tempInput.parentElement;
+                if (newText) {
+                    const dataKey = radio.value;
+                    const isEmotion = radio.name === 'emotion';
+                    if (isEmotion) {
+                        allEmotionData[dataKey].label = newText;
+                        allEmotionData[dataKey].prompt = newText;
+                    } else {
+                        allActionData[dataKey].label = newText;
+                        allActionData[dataKey].prompt = newText;
+                    }
+                    label.textContent = newText;
+                    tempInput.replaceWith(label);
+                } else {
+                    parentDiv.remove();
+                    // Also remove from data map
+                    const dataKey = radio.value;
+                    if (radio.name === 'emotion') delete allEmotionData[dataKey];
+                    else delete allActionData[dataKey];
+                }
+                updateGenerateButtonText();
+            };
+
+            tempInput.addEventListener('blur', () => finalizeEdit(), { once: true });
+            tempInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') tempInput.blur();
+                else if (e.key === 'Escape') finalizeEdit(true); 
+            });
+        }
+
+        function addCustom(category, text) {
+            const container = document.getElementById(`${category}Selector`);
+            const customItems = container.querySelectorAll('.custom-item');
+            if (customItems.length >= 8) {
+                aiErrorMsg.textContent = `最多只能新增 8 個自訂${category === 'emotion' ? '情緒' : '動作'}。`;
+                setTimeout(() => aiErrorMsg.textContent = '', 3000);
+                return;
+            }
+
+            const customId = `${category}_custom_${Date.now()}`;
+            const colors = ['blue', 'red', 'yellow', 'green'];
+            const color = colors[customItems.length % colors.length];
+            
+            // Add to data map first
+            const dataMap = category === 'emotion' ? allEmotionData : allActionData;
+            dataMap[customId] = { label: text.trim(), prompt: text.trim(), text: [] };
+            
+            const itemDiv = document.createElement('div');
+            itemDiv.className = 'custom-item';
+            const inputEl = document.createElement('input');
+            inputEl.type = category === 'emotion' ? 'radio' : 'checkbox';
+            inputEl.name = category;
+            inputEl.value = customId;
+            inputEl.id = customId;
+            inputEl.className = `hidden custom google-${color}`;
+            inputEl.checked = true;
+
+            const label = document.createElement('label');
+            label.htmlFor = customId;
+            label.className = 'selectable-label';
+            label.textContent = text.trim();
+            
+            itemDiv.appendChild(inputEl);
+            itemDiv.appendChild(label);
+            container.insertBefore(itemDiv, container.querySelector('.add-custom-btn').parentElement);
+            updateGenerateButtonText();
+        }
+
+        function createCustomInput(category) {
+            const container = document.getElementById(`${category}Selector`);
+            const tempInputContainer = document.createElement('div');
+            const tempInput = document.createElement('input');
+            tempInput.type = 'text';
+            tempInput.placeholder = '請輸入後按 Enter';
+            tempInput.className = 'selectable-label temp-emotion-input';
+            tempInputContainer.appendChild(tempInput);
+            
+            const addButton = container.querySelector('.add-custom-btn');
+            container.insertBefore(tempInputContainer, addButton.parentElement);
+            tempInput.focus();
+
+            const finalizeInput = () => {
+                const text = tempInput.value;
+                if (text) {
+                    addCustom(category, text);
+                }
+                tempInputContainer.remove();
+            };
+
+            tempInput.addEventListener('blur', finalizeInput, { once: true });
+            tempInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') tempInput.blur();
+                else if (e.key === 'Escape') {
+                    tempInput.value = '';
+                    tempInput.blur();
+                }
+            });
+        }
+        
+        function processAndDisplayImages(files) {
+            if (!files || files.length === 0) return;
+            const remainingSlots = 3 - uploadedImages.length;
+            if (remainingSlots <= 0) {
+                aiErrorMsg.textContent = '最多只能上傳 3 張照片。';
+                setTimeout(() => aiErrorMsg.textContent = '', 3000);
+                return;
+            }
+            const filesToProcess = Array.from(files).slice(0, remainingSlots);
+            aiErrorMsg.textContent = files.length > remainingSlots ? `已達上限，僅加入前 ${remainingSlots} 張照片。` : '';
+            if (filesToProcess.length > 0) uploadPreviewContainer.classList.remove('hidden');
+
+            filesToProcess.forEach(file => {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    const imgSrc = event.target.result;
+                    const [header, base64] = imgSrc.split(',');
+                    const mimeType = header.match(/data:(.*);base64/)[1];
+                    addUploadedImage(imgSrc, mimeType, base64);
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        function addUploadedImage(imgSrc, mimeType, base64) {
+             if (uploadedImages.length >= 3) return;
+             
+             const imageId = `img-${Date.now()}-${Math.random()}`;
+             uploadedImages.push({ id: imageId, base64, mimeType });
+             
+             const previewContainer = document.createElement('div');
+             previewContainer.className = 'preview-image-container';
+             previewContainer.dataset.id = imageId;
+
+             const imgElement = document.createElement('img');
+             imgElement.src = imgSrc;
+             imgElement.className = 'w-full h-24 object-cover rounded-md border-2 border-blue-800';
+
+             const removeBtn = document.createElement('button');
+             removeBtn.innerHTML = '&times;';
+             removeBtn.className = 'remove-btn';
+             removeBtn.onclick = () => {
+                 uploadedImages = uploadedImages.filter(img => img.id !== imageId);
+                 previewContainer.remove();
+                 if(uploadedImages.length === 0) uploadPreviewContainer.classList.add('hidden');
+                 imageLoader.disabled = uploadedImages.length >= 3;
+                 openCameraBtn.disabled = uploadedImages.length >= 3;
+                 aiErrorMsg.textContent = '';
+             };
+             previewContainer.appendChild(imgElement);
+             previewContainer.appendChild(removeBtn);
+             uploadPreview.appendChild(previewContainer);
+
+             if (uploadedImages.length >= 3) {
+                 imageLoader.disabled = true;
+                 openCameraBtn.disabled = true;
+                 aiErrorMsg.textContent = '已達 3 張照片上限。';
+                 setTimeout(() => aiErrorMsg.textContent = '', 3000);
+             }
+        }
+        
+        imageLoader.addEventListener('change', (e) => {
+            processAndDisplayImages(e.target.files);
+            e.target.value = '';
+        });
+
+        // Camera Logic
+        openCameraBtn.addEventListener('click', async () => {
+            if (uploadedImages.length >= 3) {
+                 aiErrorMsg.textContent = '已達 3 張照片上限。';
+                 setTimeout(() => aiErrorMsg.textContent = '', 3000);
+                 return;
+            }
+            cameraModal.classList.remove('hidden');
+            try {
+                currentStream = await navigator.mediaDevices.getUserMedia({ video: true });
+                cameraStream.srcObject = currentStream;
+            } catch (err) {
+                console.error("Error accessing camera: ", err);
+                aiErrorMsg.textContent = '無法開啟相機。請確認權限。';
+                setTimeout(() => aiErrorMsg.textContent = '', 3000);
+                cameraModal.classList.add('hidden');
+            }
+        });
+        
+        function stopCameraStream() {
+            if (currentStream) {
+                currentStream.getTracks().forEach(track => track.stop());
+                currentStream = null;
+            }
+        }
+        
+        closeCameraBtn.addEventListener('click', () => {
+            cameraModal.classList.add('hidden');
+            stopCameraStream();
+        });
+        
+        captureBtn.addEventListener('click', () => {
+            if (uploadedImages.length >= 3) {
+                aiErrorMsg.textContent = '已達 3 張照片上限。';
+                setTimeout(() => aiErrorMsg.textContent = '', 3000);
+                return;
+            }
+            cameraCanvas.width = cameraStream.videoWidth;
+            cameraCanvas.height = cameraStream.videoHeight;
+            const context = cameraCanvas.getContext('2d');
+            context.drawImage(cameraStream, 0, 0, cameraCanvas.width, cameraCanvas.height);
+            const dataUrl = cameraCanvas.toDataURL('image/png');
+            const [header, base64] = dataUrl.split(',');
+            const mimeType = header.match(/data:(.*);base64/)[1];
+            addUploadedImage(dataUrl, mimeType, base64);
+            uploadPreviewContainer.classList.remove('hidden');
+            
+            cameraModal.classList.add('hidden');
+            stopCameraStream();
+        });
+
+
+        generateBtn.addEventListener('click', async () => {
+            if (uploadedImages.length === 0) { aiErrorMsg.textContent = '請至少上傳一張照片！'; return; }
+            const selectedStyleRadio = document.querySelector('input[name="style"]:checked');
+            const selectedCharacterRadio = document.querySelector('input[name="character"]:checked');
+            const selectedEmotionRadio = document.querySelector('input[name="emotion"]:checked');
+            const selectedActionCheckboxes = document.querySelectorAll('input[name="action"]:checked');
+            const selectedRatioRadio = document.querySelector('input[name="ratio"]:checked');
+
+            if (!selectedStyleRadio || !selectedCharacterRadio || !selectedEmotionRadio || selectedActionCheckboxes.length === 0 || !selectedRatioRadio) {
+                aiErrorMsg.textContent = '請完成所有魔法設定選項！';
+                return;
+            }
+            
+            aiErrorMsg.textContent = '';
+            placeholder.classList.add('hidden');
+            resultsGallery.innerHTML = ''; 
+            downloadAllContainer.classList.add('hidden');
+            
+            const selectedStyleId = selectedStyleRadio.value;
+            const selectedCharacterId = selectedCharacterRadio.value;
+            const selectedRatio = selectedRatioRadio.value;
+            const { width, height, ratio } = ratioMap[selectedRatio];
+
+            const stylePrompt = styleData[selectedStyleId].prompt;
+            const characterPrompt = characterData[selectedCharacterId].prompt;
+            const selectedEmotionId = selectedEmotionRadio.value;
+
+            let imageCounter = 0;
+            for (const actionCheckbox of selectedActionCheckboxes) {
+                const selectedActionId = actionCheckbox.value;
+
+                const emotionPrompt = allEmotionData[selectedEmotionId].prompt;
+                const actionPrompt = allActionData[selectedActionId].prompt;
+
+                const combinedPrompt = `${emotionPrompt} and ${actionPrompt}`;
+                const selectedEmotionLabel = allEmotionData[selectedEmotionId].label;
+                const selectedActionLabel = allActionData[selectedActionId].label;
+
+                const textMode = document.querySelector('input[name="text-mode"]:checked').value;
+                let textInstruction = "Do not add any text.";
+                let textToGenerate = '';
+                if (textMode === 'ai') {
+                    const textOptions = allEmotionData[selectedEmotionId].text;
+                    if (textOptions && textOptions.length > 0) {
+                        textToGenerate = textOptions[Math.floor(Math.random() * textOptions.length)];
+                    } else {
+                        textToGenerate = selectedEmotionLabel.split(' / ')[0].trim();
+                    }
+                    textInstruction = `Add stylish, outlined text that says: "${textToGenerate}".`;
+                } else if (textMode === 'manual') {
+                    textToGenerate = customTextInput.value.trim();
+                    if (textToGenerate === '') {
+                        aiErrorMsg.textContent = '請輸入您想加上的文字！';
+                        return;
+                    }
+                    textInstruction = `Add stylish, outlined text that says: "${textToGenerate}".`;
+                }
+                
+                const shouldRemoveBg = document.getElementById('removeBgCheckbox').checked;
+                const shouldAddBorder = document.getElementById('addBorderCheckbox').checked;
+                let prompt;
+
+                const borderInstruction = shouldAddBorder ? `Finally, add a thick, clean, and distinct white outline around all subjects and text, creating a classic die-cut sticker effect.` : '';
+
+                const commonPromptPart = `
+                    1. **Combine ALL Subjects into ONE Image**: This is the most important instruction. You MUST take the primary subject (person, pet, etc.) from EACH of the uploaded photos and place them TOGETHER in the final single sticker. For example, if there are two photos, one of a cat and one of a dog, the sticker must show the cat AND the dog together. If there are three photos of three different people, the sticker must show all three people together.
+                    2. **Character Presentation**: The subjects must be presented as a **${characterPrompt}**.
+                    3. **Apply Style**: Redraw this new combined group in this style: **${stylePrompt}**.
+                    4. **Express Emotion/Action**: The group's pose and facial expressions MUST visually match the meaning of the combined phrase: **"${combinedPrompt}"**. The entire image must convey the feeling of "${selectedEmotionLabel}" and the action of "${selectedActionLabel}".
+                    5. ${textInstruction}
+                    6. ${borderInstruction}`;
+
+                if (shouldRemoveBg) {
+                    prompt = `Create a die-cut sticker style image for a LINE sticker (size ${width}x${height}px). The background MUST be 100% transparent. ${commonPromptPart} The final output must be a high-detail PNG image of the composite subject with a completely transparent background. No background elements of any kind.`;
+                } else {
+                    prompt = `Create an image for a LINE sticker (size ${width}x${height}px). The background MUST be a 100% solid, pure white (#FFFFFF). ${commonPromptPart} The final output must be a high-detail image of the composite subject on a solid white background.`;
+                }
+                
+                try {
+                    imageCounter++;
+                    showLoader(`AI 貼圖生成中 (${imageCounter}/${selectedActionCheckboxes.length})...`);
+                    const generatedImageBase64 = await callGeminiAPI(prompt, uploadedImages);
+                    if (generatedImageBase64) {
+                        const resizedImageUrl = await resizeImageToFit(generatedImageBase64, width, height);
+                        displayGeneratedImage(resizedImageUrl, ratio);
+                    } else { throw new Error("API did not return image data."); }
+                } catch (error) {
+                    console.error(`Error generating image:`, error);
+                    let errorText = `生成圖片時失敗，請稍後再試。`;
+                    if (error.message && error.message.includes('401')) {
+                        errorText = `生成失敗：API 授權錯誤 (401)。請檢查您的 API 金鑰是否正確。`;
+                    } else if (error.message && error.message.includes('400')) {
+                        errorText = `生成失敗：API 金鑰無效 (400)。請檢查您的 API 金鑰是否正確。`;
+                    }
+                    aiErrorMsg.textContent = errorText;
+                    // Stop the loop if one image fails
+                    break;
+                } 
+            }
+            hideLoader();
+            if (resultsGallery.childElementCount > 0) {
+                downloadAllContainer.classList.remove('hidden');
+            }
+        });
+        
+        async function callGeminiAPI(prompt, images) {
+            const apiKey = "AIzaSyB9lmi6M39cPNr5FPf4ShMN7kZnzX-Lp7w";
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image-preview:generateContent?key=${apiKey}`;
+            const parts = [{ text: prompt }];
+            images.forEach(image => parts.push({ inlineData: { mimeType: image.mimeType, data: image.base64 } }));
+            const payload = { contents: [{ parts }], generationConfig: { responseModalities: ['IMAGE'] } };
+            const response = await fetch(apiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+            if (!response.ok) {
+                console.error("API Response Error:", await response.text());
+                throw new Error(`API 請求失敗，狀態碼: ${response.status}`);
+            }
+            const result = await response.json();
+            return result?.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData?.data;
+        }
+
+        function resizeImageToFit(base64Data, maxWidth, maxHeight) {
+            return new Promise((resolve, reject) => {
+                const img = new Image();
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d');
+                    const { width: w, height: h } = img;
+                    const ratio = Math.min(maxWidth / w, maxHeight / h);
+                    canvas.width = w * ratio;
+                    canvas.height = h * ratio;
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    resolve(canvas.toDataURL('image/png'));
+                };
+                img.onerror = reject;
+                img.src = `data:image/png;base64,${base64Data}`; 
+            });
+        }
+
+        function displayGeneratedImage(resizedImageUrl, ratio) {
+            const item = document.createElement('div');
+            item.className = 'result-item';
+            item.style.aspectRatio = ratio;
+            const img = document.createElement('img');
+            img.src = resizedImageUrl;
+            img.alt = 'Generated Sticker';
+            const btn = document.createElement('a');
+            btn.href = resizedImageUrl;
+            btn.download = `sticker-${Date.now()}.png`;
+            const colors = ['blue', 'red', 'yellow', 'green'];
+            const color = colors[resultsGallery.children.length % colors.length];
+            const colorClasses = {
+                blue: 'bg-blue-500 hover:bg-blue-600', red: 'bg-red-500 hover:bg-red-600',
+                yellow: 'bg-yellow-500 hover:bg-yellow-600', green: 'bg-green-500 hover:bg-green-600',
+            };
+            btn.className = `download-btn w-full text-white text-center py-2.5 text-sm font-bold opacity-90 hover:opacity-100 flex items-center justify-center transition-colors ${colorClasses[color]}`;
+            btn.innerHTML = `<svg class="w-4 h-4 inline-block mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>下載`;
+            item.appendChild(img);
+            item.appendChild(btn);
+            resultsGallery.appendChild(item);
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const colors = ['blue', 'red', 'yellow', 'green'];
+            document.querySelectorAll('#styleSelector div, #characterSelector div, #emotionSelector div, #actionSelector div, #ratioSelector div').forEach((div, index) => {
+                const input = div.querySelector('input');
+                if(input) input.classList.add(`google-${colors[index % colors.length]}`);
+            });
+
+            document.getElementById('actionSelector').addEventListener('change', (e) => {
+                const checkedActions = document.querySelectorAll('input[name="action"]:checked');
+                if (checkedActions.length > 9) {
+                    e.target.checked = false;
+                    aiErrorMsg.textContent = '動作最多只能選擇 9 種。';
+                    setTimeout(() => aiErrorMsg.textContent = '', 3000);
+                     // Re-run the update function to correct the count
+                    updateGenerateButtonText();
+                }
+            });
+            
+            document.getElementById('addCustomEmotionBtn').addEventListener('click', () => createCustomInput('emotion'));
+            document.getElementById('addCustomActionBtn').addEventListener('click', () => createCustomInput('action'));
+
+            // Text mode selection logic
+            textModeRadios.forEach(radio => {
+                radio.addEventListener('change', () => {
+                    if (document.getElementById('text_mode_manual').checked) {
+                        customTextContainer.classList.remove('hidden');
+                        customTextInput.focus();
+                    } else {
+                        customTextContainer.classList.add('hidden');
+                    }
+                });
+            });
+            
+            document.querySelectorAll('input[name="ratio"]').forEach(radio => {
+                radio.addEventListener('change', (e) => {
+                    const selectedRatio = e.target.value;
+                    const ratio = ratioMap[selectedRatio].ratio;
+                    // This CSS variable now serves as a dynamic placeholder, but we will directly set the aspect ratio on the generated image container for robustness.
+                    document.documentElement.style.setProperty('--aspect-ratio', ratio);
+                });
+            });
+            
+            // Set initial aspect ratio
+            const initialRatio = document.querySelector('input[name="ratio"]:checked').value;
+            document.documentElement.style.setProperty('--aspect-ratio', ratioMap[initialRatio].ratio);
+
+            updateGenerateButtonText();
+
+            downloadAllBtn.addEventListener('click', async () => {
+                const images = document.querySelectorAll('#resultsGallery .result-item img');
+                if (images.length === 0) {
+                    aiErrorMsg.textContent = '沒有可打包的圖片。';
+                    setTimeout(() => aiErrorMsg.textContent = '', 3000);
+                    return;
+                }
+
+                showLoader('正在打包貼圖...');
+                try {
+                    const zip = new JSZip();
+                    images.forEach((img, index) => {
+                        const base64Data = img.src.split(',')[1];
+                        zip.file(`sticker-${index + 1}.png`, base64Data, { base64: true });
+                    });
+
+                    const content = await zip.generateAsync({ type: "blob" });
+                    
+                    const link = document.createElement('a');
+                    link.href = URL.createObjectURL(content);
+                    link.download = `TONY老師的AI貼圖_${new Date().toISOString().slice(0,10)}.zip`;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    URL.revokeObjectURL(link.href);
+
+                } catch (error) {
+                    console.error('Error creating zip file:', error);
+                    aiErrorMsg.textContent = '打包失敗，請稍後再試。';
+                } finally {
+                    hideLoader();
+                }
+            });
+        });
+    </script>
+</body>
+</html>
+
